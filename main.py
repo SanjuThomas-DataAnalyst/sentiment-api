@@ -1,52 +1,50 @@
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
-from openai import OpenAI
-import os
 
 app = FastAPI()
-client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
 
 class CommentRequest(BaseModel):
     comment: str
 
-sentiment_schema = {
-    "type": "object",
-    "properties": {
-        "sentiment": {
-            "type": "string",
-            "enum": ["positive", "negative", "neutral"]
-        },
-        "rating": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 5
-        }
-    },
-    "required": ["sentiment", "rating"],
-    "additionalProperties": False
-}
+class CommentResponse(BaseModel):
+    sentiment: str
+    rating: int
 
-@app.post("/comment")
-async def analyze_comment(data: CommentRequest):
-    if not data.comment.strip():
-        raise HTTPException(status_code=400, detail="Empty comment")
 
-    try:
-        response = client.chat.completions.create(
-            model="gpt-4.1-mini",
-            messages=[
-                {"role": "system", "content": "Analyze sentiment and rate 1 to 5."},
-                {"role": "user", "content": data.comment}
-            ],
-            response_format={
-                "type": "json_schema",
-                "json_schema": {
-                    "name": "sentiment",
-                    "schema": sentiment_schema
-                }
-            }
-        )
-        return response.choices[0].message.parsed
+# Simple sentiment word lists
+positive_words = ["good", "great", "excellent", "amazing", "love", "awesome", "best", "fantastic"]
+negative_words = ["bad", "worst", "terrible", "hate", "awful", "poor", "disappointing"]
 
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+
+def analyze_sentiment(comment: str):
+
+    text = comment.lower()
+
+    pos_count = sum(word in text for word in positive_words)
+    neg_count = sum(word in text for word in negative_words)
+
+    if pos_count > neg_count:
+        sentiment = "positive"
+        rating = min(5, 3 + pos_count)
+    elif neg_count > pos_count:
+        sentiment = "negative"
+        rating = max(1, 3 - neg_count)
+    else:
+        sentiment = "neutral"
+        rating = 3
+
+    return sentiment, rating
+
+
+@app.post("/comment", response_model=CommentResponse)
+async def analyze_comment(request: CommentRequest):
+
+    if not request.comment.strip():
+        raise HTTPException(status_code=400, detail="Comment cannot be empty")
+
+    sentiment, rating = analyze_sentiment(request.comment)
+
+    return {
+        "sentiment": sentiment,
+        "rating": rating
+    }
